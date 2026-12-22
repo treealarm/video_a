@@ -11,6 +11,7 @@
 
 struct queued_detection {
   std::string watch_id;
+  uint64_t watch_generation = 0;
   final_detection detection;
   // Set by detection_queue::push, which is the boundary this measures: everything before it is
   // the detector working, everything after is the answer travelling. Stamped there rather than

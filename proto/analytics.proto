@@ -1,6 +1,6 @@
 // The analytics contract. It lives in two places, byte for byte the same, and this header is
 // worded so that it stays true in both: the canonical file is video_a/proto/analytics.proto,
-// and ta_vms carries a vendored copy at dotnet/VmsAnalyticsSingleton/proto/analytics.proto.
+// and ta_vms carries a vendored copy at dotnet/video/VmsAnalyticsSingleton/proto/analytics.proto.
 // Both sides generate code from their own copy, so a change goes into both in one step -- an
 // empty `diff` between them is the whole of the check.
 //
@@ -70,6 +70,10 @@ message WatchRequest {
   // corpus has no live source, and packing a clip into a stream just to hand it to the detector
   // would add a link with nothing to test in it -- so it names the file.
   optional string file_path = 10;
+  // Identifies this watch's incarnation. The caller increments it on every StartWatch; every
+  // DetectionEvent carries the generation of the watch that produced it, so a late event from a
+  // stopped or previous watch of the same camera id can be dropped.
+  uint64 watch_generation = 11;
 }
 
 message WatchResponse {
@@ -132,6 +136,8 @@ message DetectionEvent {
   // "person-reidentification-retail-0277"), else its file name and a hash of its contents. Empty
   // from a worker that predates this field.
   string embedding_model = 14;
+  // The watch_generation of the WatchRequest that started the watch this event came from.
+  uint64 watch_generation = 15;
 }
 
 message EmbedImageRequest {

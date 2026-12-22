@@ -308,6 +308,7 @@ grpc::Status analytics_service_impl::StartWatch(
   params.sample_fps = request->sample_fps();
   params.attach_debug_crops = request->attach_debug_crops();
   params.listen_for_push = request->listen_for_push();
+  params.watch_generation = request->watch_generation();
   // In listen mode the caller does not supply a URL: it asks where to publish, and this is the
   // answer. Overwriting whatever arrived keeps one source of truth for the address -- the worker.
   if (params.listen_for_push)
@@ -357,6 +358,7 @@ grpc::Status analytics_service_impl::StreamDetections(
 
     analytics::DetectionEvent evt;
     evt.set_watch_id(item->watch_id);
+    evt.set_watch_generation(item->watch_generation);
     evt.set_track_id(item->detection.track_id);
     evt.set_kind(to_proto(item->detection.kind));
     evt.set_confidence(item->detection.confidence);

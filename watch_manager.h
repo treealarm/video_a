@@ -34,6 +34,8 @@ struct watch_params {
   /// Wait to be published to rather than connecting out. `rtsp_url` is then the endpoint this
   /// worker opens, not one it dials -- see rtsp_reader's listen mode.
   bool listen_for_push = false;
+  /// Identifies this watch's incarnation; echoed on every detection the watch produces.
+  uint64_t watch_generation = 0;
 };
 
 /// What to bind, and what to tell the caller — deliberately two different strings.
@@ -50,7 +52,8 @@ std::string analytics_advertised_url(const std::string& watch_id);
 // own what to watch or pulls its own configuration.
 class watch_manager {
 public:
-  using detection_callback = std::function<void(const std::string& watch_id, const final_detection&)>;
+  using detection_callback = std::function<void(
+    const std::string& watch_id, uint64_t watch_generation, const final_detection&)>;
 
   // `decode_device` is where every watch decodes. One device for the process, copied into each
   // sampler -- it is a shared handle, so this costs a reference count and removes any question of

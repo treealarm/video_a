@@ -435,9 +435,10 @@ int main(int argc, char** argv)
   auto watches = std::make_shared<watch_manager>(
     model_dir,
     reid_embed_interval_sec,
-    [queue](const std::string& watch_id, const final_detection& det)
+    [queue](const std::string& watch_id, uint64_t watch_generation,
+      const final_detection& det)
     {
-      queue->push(queued_detection{ watch_id, det });
+      queue->push(queued_detection{ watch_id, watch_generation, det });
     },
     open_decode_device());
 
