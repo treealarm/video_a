@@ -75,6 +75,7 @@ bool watch_manager::start_watch(const watch_params& params)
   cfg.classes = params.classes;
   cfg.min_confidence = params.min_confidence;
   cfg.attach_debug_crops = params.attach_debug_crops;
+  cfg.event_interval_sec = params.event_interval_sec;
   cfg.reid_embed_interval_sec = m_reid_embed_interval_sec;
 
   watch_entry entry;
@@ -83,11 +84,16 @@ bool watch_manager::start_watch(const watch_params& params)
   auto* pipeline_ptr = entry.pipeline_instance.get();
   auto on_detection = m_on_detection;
   const auto watch_id = params.watch_id;
+  const auto watch_generation = params.watch_generation;
 
   // Stage 3 (detect thread): run inference on decoded frames.
-  entry.inference = std::make_shared<inference_worker>([pipeline_ptr, on_detection, watch_id](const decoded_frame& frame)
+  entry.inference = std::make_shared<inference_worker>(
+    [pipeline_ptr, on_detection, watch_id, watch_generation](const decoded_frame& frame)
   {
-    pipeline_ptr->process_frame(frame, [&](const final_detection& det) { on_detection(watch_id, det); });
+    pipeline_ptr->process_frame(frame, [&](const final_detection& det)
+    {
+      on_detection(watch_id, watch_generation, det);
+    });
   });
 
   // Stage 2 (decode thread): frame_sampler decodes and hands frames to the detect stage at the

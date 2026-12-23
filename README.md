@@ -18,7 +18,8 @@ cmake --build build
 ```
 
 Produces `build/analytics-worker`. Requires `protobuf`, `grpc`, `spdlog`, `ffmpeg` (vcpkg classic
-mode, `x64-linux` triplet) — see `CMakeLists.txt`.
+mode, `x64-linux` triplet) — see `CMakeLists.txt`. `ctest --test-dir build --output-on-failure`
+runs the dependency-free `event_cadence` policy test, which the Docker builder stage also runs.
 
 ## Running
 
@@ -51,8 +52,9 @@ Requires these environment variables (see `.env`):
   needs the render node passed into the container, see `docker-compose.gpu.yml.example`.
 - `ANALYTICS_REID_EMBED_INTERVAL_SEC` — how often (seconds, `1`..`86400`) a still-live person track
   recomputes its body re-id embedding. The embedding is computed on the track's first frame and
-  re-sent with every detection of that track; this only bounds how often it is *recomputed*. Not
-  optional — a missing, non-numeric or out-of-range value is a startup failure (`exit(1)`).
+  emitted only on that frame (with `embedding_is_fresh = true`), then again after this interval;
+  other frames carry no vector. Not optional — a missing, non-numeric or out-of-range value is a
+  startup failure (`exit(1)`).
 - `ANALYTICS_MAX_FILE_JOBS` — optional, default `1`. How many `FrameAnalysis.AnalyzeFile` passes
   may run at once (each loads its own models); one more is refused with `RESOURCE_EXHAUSTED`.
 - `ANALYTICS_STUB_SYNTHETIC_DETECTIONS` — optional, dev/test-only. When `true`, periodically emits
@@ -66,6 +68,23 @@ timestamps and looped, so everything downstream — the sampler's keyframe-inter
 of all — sees the shape of input it sees from a camera, and a short clip stands in for a
 continuous source. Everything else about the watch is unchanged: same classes, same
 `sample_fps`, same `StreamDetections`.
+
+## Detection stream
+
+Every frame above threshold carries geometry, but the heavy fields are thinned to keep
+`DetectionEvent` messages small:
+
+- `event_candidate` is true on the first frame of each `(kind, track_id)` and then at most once per
+  `WatchRequest.event_interval_sec` (the interval equal to the caller's persistence debounce). `0`
+  disables throttling — every frame is a candidate — which is what the offline callers use.
+- `crop_jpeg` is attached only on candidate frames: always for FACE / LICENSE_PLATE, and for
+  PERSON / VEHICLE only when `WatchRequest.attach_debug_crops` is set.
+- `embedding` is present only on the frame it was freshly recomputed (`embedding_is_fresh == true`),
+  at track START and once per `ANALYTICS_REID_EMBED_INTERVAL_SEC` thereafter. Other frames are
+  empty; the caller keeps the last fresh vector per track, kind and `embedding_slot`.
+- `embedding_slot` is `0` for PERSON / VEHICLE and the quantized bbox slot for FACE /
+  LICENSE_PLATE, so distinct faces or unassociated plates that share a parent `track_id` keep
+  separate cached vectors.
 
 ## Offline analysis over gRPC (`FrameAnalysis`)
 

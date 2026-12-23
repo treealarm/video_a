@@ -308,6 +308,8 @@ grpc::Status analytics_service_impl::StartWatch(
   params.sample_fps = request->sample_fps();
   params.attach_debug_crops = request->attach_debug_crops();
   params.listen_for_push = request->listen_for_push();
+  params.watch_generation = request->watch_generation();
+  params.event_interval_sec = request->event_interval_sec();
   // In listen mode the caller does not supply a URL: it asks where to publish, and this is the
   // answer. Overwriting whatever arrived keeps one source of truth for the address -- the worker.
   if (params.listen_for_push)
@@ -317,9 +319,10 @@ grpc::Status analytics_service_impl::StartWatch(
 
   const std::string& source = params.file_path.empty() ? params.rtsp_url : params.file_path;
 
-  log()->info("StartWatch [peer={}] watch={} source={} classes={} min_confidence={:.2f} sample_fps={} has_cred={} debug_crops={}",
+  log()->info("StartWatch [peer={}] watch={} source={} classes={} min_confidence={:.2f} sample_fps={} has_cred={} debug_crops={} event_interval_sec={}",
     context->peer(), params.watch_id, source, request->classes_size(),
-    params.min_confidence, params.sample_fps, request->has_cred_user(), params.attach_debug_crops);
+    params.min_confidence, params.sample_fps, request->has_cred_user(), params.attach_debug_crops,
+    params.event_interval_sec);
 
   const bool ok = m_watches->start_watch(params);
   response->set_success(ok);
@@ -357,7 +360,10 @@ grpc::Status analytics_service_impl::StreamDetections(
 
     analytics::DetectionEvent evt;
     evt.set_watch_id(item->watch_id);
+    evt.set_watch_generation(item->watch_generation);
     evt.set_track_id(item->detection.track_id);
+    evt.set_event_candidate(item->detection.event_candidate);
+    evt.set_embedding_slot(item->detection.embedding_slot);
     evt.set_kind(to_proto(item->detection.kind));
     evt.set_confidence(item->detection.confidence);
 

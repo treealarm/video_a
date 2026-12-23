@@ -1,6 +1,7 @@
 #pragma once
 
 #include <chrono>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -9,6 +10,7 @@
 #include <vector>
 
 #include "detection.h"
+#include "event_cadence.h"
 #include "frame_sampler.h"
 #include "global_motion.h"
 
@@ -25,9 +27,12 @@ struct pipeline_config {
   float min_confidence = 0.5f;
   bool attach_debug_crops = false;
   // How often (seconds) to recompute the re-id embedding of a still-live track. It is computed on
-  // the first frame a track is seen (START) and then at most once per interval; the most recent
-  // vector is attached to every emitted detection of the track regardless.
+  // the first frame a track is seen (START) and then at most once per interval after the last
+  // successful computation; the vector is emitted only on the frame it was computed.
   int reid_embed_interval_sec = 15;
+  // Minimum spacing (seconds) between event-candidate frames of one (kind, track_id). 0 makes
+  // every frame a candidate and keeps the previous behaviour for callers that do not debounce.
+  uint32_t event_interval_sec = 0;
   // Motion-gate threshold for this pipeline only. Unset keeps the process-wide
   // ANALYTICS_MOTION_GATE_THRESHOLD; a negative value turns the gate off. For callers that know
   // their footage better than the deployment does -- an offline pass over a handheld clip wants
@@ -93,13 +98,13 @@ private:
 
   struct track_embedding {
     std::chrono::steady_clock::time_point computed_at{};
-    std::vector<float> value;
   };
 
-  // Most recent re-id embedding per live track, and when it was computed. A track absent from this
-  // map has not been embedded yet (its next frame is treated as START). Pruned to the
+  // When the re-id embedding of each live track was last successfully computed. A key absent from
+  // this map has not been embedded yet (its next frame is treated as START). Pruned to the
   // currently-tracked set each frame so it can't leak as track ids churn.
   std::unordered_map<track_key, track_embedding, track_key_hash> m_track_embed;
+  event_cadence m_cadence;
 
   // ── Motion gate ──────────────────────────────────────────────────────────
   // When the scene shifts more than this (normalized), the frame is dropped wholesale: YOLO on a
