@@ -74,7 +74,8 @@ continuous source. Everything else about the watch is unchanged: same classes, s
 Every frame above threshold carries geometry, but the heavy fields are thinned to keep
 `DetectionEvent` messages small:
 
-- `event_candidate` is true on the first frame of each `(kind, track_id)` and then at most once per
+- `event_candidate` is true on the first frame of each `(kind, track_id)` — with `embedding_slot`
+  separating unassociated plates (`track_id` 0) — and then at most once per
   `WatchRequest.event_interval_sec` (the interval equal to the caller's persistence debounce). `0`
   disables throttling — every frame is a candidate — which is what the offline callers use.
 - `crop_jpeg` is attached only on candidate frames: always for FACE / LICENSE_PLATE, and for

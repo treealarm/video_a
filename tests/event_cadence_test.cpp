@@ -54,21 +54,30 @@ void keys_are_independent_by_kind_and_track()
     "the original key is still in its window");
 }
 
-void faces_and_plates_share_the_parent_key()
+void faces_share_the_parent_key_but_unassociated_plates_use_their_slot()
 {
-  // The embedding-cache bbox slot is not part of this key on purpose: two faces of one person
-  // share the key, as they share DetectionDebouncer in VmsAnalytics.
+  // The embedding-cache bbox slot is not part of the key for a face: two faces of one person
+  // share their parent's key, as they share DetectionDebouncer in VmsAnalytics. An unassociated
+  // plate has track_id 0 and no parent identity, so its slot keeps it apart from other plates.
   event_cadence cadence(10);
   const auto start = at_seconds(300);
+  constexpr int64_t firstPlateSlot = 11;
+  constexpr int64_t secondPlateSlot = 22;
 
   check(cadence.is_candidate(detection_kind::face, 42, start),
     "first face of a parent track is a candidate");
   check(!cadence.is_candidate(detection_kind::face, 42, start),
     "a second face of the same parent track in the same frame is not a candidate");
-  check(cadence.is_candidate(detection_kind::license_plate, 0, start),
+  check(cadence.is_candidate(detection_kind::license_plate, 0, start, firstPlateSlot),
     "first unassociated plate is a candidate");
-  check(!cadence.is_candidate(detection_kind::license_plate, 0, start),
-    "a second unassociated plate in the same frame shares track_id 0 and is not a candidate");
+  check(cadence.is_candidate(detection_kind::license_plate, 0, start, secondPlateSlot),
+    "an unassociated plate in another slot is not blocked by the first");
+  check(!cadence.is_candidate(detection_kind::license_plate, 0, start, firstPlateSlot),
+    "the same unassociated plate slot in the same frame is not a candidate");
+  check(cadence.is_candidate(detection_kind::license_plate, 42, start, firstPlateSlot),
+    "an associated plate has its own parent-track key");
+  check(!cadence.is_candidate(detection_kind::license_plate, 42, start, secondPlateSlot),
+    "the slot does not split associated plates");
 }
 
 void zero_interval_makes_every_frame_a_candidate_without_state()
@@ -148,7 +157,7 @@ int main()
 {
   first_frame_is_candidate_and_boundary_is_inclusive();
   keys_are_independent_by_kind_and_track();
-  faces_and_plates_share_the_parent_key();
+  faces_share_the_parent_key_but_unassociated_plates_use_their_slot();
   zero_interval_makes_every_frame_a_candidate_without_state();
   backwards_clock_does_not_produce_or_move_a_candidate();
   stale_entries_are_evicted_every_256_calls();

@@ -30,8 +30,9 @@ struct pipeline_config {
   // the first frame a track is seen (START) and then at most once per interval after the last
   // successful computation; the vector is emitted only on the frame it was computed.
   int reid_embed_interval_sec = 15;
-  // Minimum spacing (seconds) between event-candidate frames of one (kind, track_id). 0 makes
-  // every frame a candidate and keeps the previous behaviour for callers that do not debounce.
+  // Minimum spacing (seconds) between event-candidate frames of one (kind, track_id), with the
+  // bbox slot separating unassociated plates (track_id 0). 0 makes every frame a candidate and
+  // keeps the previous behaviour for callers that do not debounce.
   uint32_t event_interval_sec = 0;
   // Motion-gate threshold for this pipeline only. Unset keeps the process-wide
   // ANALYTICS_MOTION_GATE_THRESHOLD; a negative value turns the gate off. For callers that know

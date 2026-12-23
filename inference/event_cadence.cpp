@@ -15,7 +15,8 @@ event_cadence::event_cadence(uint32_t interval_sec)
 }
 
 bool event_cadence::is_candidate(
-  detection_kind kind, int64_t track_id, std::chrono::system_clock::time_point captured_at)
+  detection_kind kind, int64_t track_id, std::chrono::system_clock::time_point captured_at,
+  int64_t embedding_slot)
 {
   if (m_interval_sec == 0)
     return true;
@@ -26,7 +27,9 @@ bool event_cadence::is_candidate(
     m_calls_since_evict = 0;
   }
 
-  const key k{ kind, track_id };
+  const bool untracked_plate =
+    kind == detection_kind::license_plate && track_id == 0;
+  const key k{ kind, track_id, untracked_plate ? embedding_slot : 0 };
   const auto it = m_last_candidate.find(k);
   // A clock that went backwards yields a negative difference, which is below the interval --
   // the same way DetectionDebouncer treats it: no candidate, stored time unchanged.

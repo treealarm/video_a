@@ -400,9 +400,9 @@ void pipeline::process_frame(const decoded_frame& frame, const std::function<voi
         .embedding_is_fresh = false,
         .embedding_model = {},
       };
-      out.event_candidate =
-        m_cadence.is_candidate(detection_kind::license_plate, track_id, frame.captured_at);
       out.embedding_slot = embedding_slot_for(detection_kind::license_plate, p.bbox);
+      out.event_candidate = m_cadence.is_candidate(
+        detection_kind::license_plate, track_id, frame.captured_at, out.embedding_slot);
       if (out.event_candidate)
         out.crop_jpeg = encode_crop_jpeg(plate_crop);
       maybe_embed_cached(detection_kind::license_plate, track_id, out.embedding_slot,
