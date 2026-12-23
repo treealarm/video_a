@@ -4,6 +4,8 @@ project(VideoAnalytics CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+enable_testing()
+
 # The vcpkg debug tree carries ~15 GB of static OpenVINO/gRPC archives; linking them drags 22 GB
 # of DWARF through a single-threaded ld. Our own translation units stay -g -O0, the third-party
 # imported targets resolve to their Release variants. Safe on Linux — libstdc++ has no separate
@@ -107,6 +109,8 @@ set(SOURCES
     inference/pipeline.h
     inference/global_motion.cpp
     inference/global_motion.h
+    inference/event_cadence.cpp
+    inference/event_cadence.h
 )
 
 add_executable(analytics-worker ${SOURCES})
@@ -231,3 +235,15 @@ target_compile_options(analytics-worker PRIVATE
 target_compile_options(analytics-worker PRIVATE
     $<$<CXX_COMPILER_ID:GNU,Clang>:-gsplit-dwarf>
 )
+
+# The candidate-frame policy is pure standard library, so its test needs no OpenVINO, gRPC or
+# models; Dockerfile runs ctest after the build so it is part of the image CI too.
+add_executable(event_cadence_test
+    tests/event_cadence_test.cpp
+    inference/event_cadence.cpp
+)
+target_include_directories(event_cadence_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_options(event_cadence_test PRIVATE
+    $<$<CXX_COMPILER_ID:GNU,Clang>:-Wall -Wextra>
+)
+add_test(NAME event_cadence COMMAND event_cadence_test)

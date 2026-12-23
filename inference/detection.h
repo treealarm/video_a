@@ -46,13 +46,20 @@ struct final_detection {
   std::chrono::system_clock::time_point detected_at;
   std::optional<std::string> recognized_text;
   std::optional<float> text_confidence;
-  // Always set for face/license_plate; for person/vehicle only under attach_debug_crops.
+  // Present only on event-candidate frames: always for face/license_plate, and for person/vehicle
+  // only under attach_debug_crops.
   std::vector<uint8_t> crop_jpeg;
-  // L2-normalized appearance embedding for re-identification. Carried on every frame of a live
-  // track (empty when no embedder model), but only recomputed on START + interval.
+  // L2-normalized appearance embedding for re-identification. Present only on the frame it was
+  // freshly recomputed (START / interval); empty on all other frames.
   std::vector<float> embedding;
-  // True only on the frame the embedding was freshly recomputed; false on the carried-along repeats.
+  // True only together with a non-empty `embedding` on the frame it was freshly recomputed.
   bool embedding_is_fresh = false;
   // The embedder's model_id() when `embedding` is set: which space the vector belongs to.
   std::string embedding_model;
+  // True on a frame the worker selected as a candidate for a persisted event: the first frame of
+  // the track and then at most one per WatchRequest.event_interval_sec.
+  bool event_candidate = false;
+  // Embedding-cache slot: 0 for person/vehicle, quantized bbox for face/license_plate so distinct
+  // faces/plates sharing a parent track_id keep separate cached vectors.
+  int64_t embedding_slot = 0;
 };

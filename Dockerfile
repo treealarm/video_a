@@ -20,6 +20,7 @@ COPY . /build
 
 RUN cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 RUN cmake --build build -j1
+RUN ctest --test-dir build --output-on-failure
 
 # vcpkg's own libva travels with the binary, because the distribution's older one wins otherwise
 # and the first hardware decode dies on a missing symbol -- lazily, hours after startup. Shipping

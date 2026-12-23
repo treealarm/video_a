@@ -46,9 +46,9 @@ message WatchRequest {
   repeated DetectionKind classes = 5;
   float min_confidence = 6;
   uint32 sample_fps = 7;
-  // FACE / LICENSE_PLATE events always carry crop_jpeg (they are the caller's persistent
-  // artifacts). This debug flag additionally attaches crops to PERSON / VEHICLE events —
-  // off by default, costs one JPEG encode per detection.
+  // FACE / LICENSE_PLATE events carry crop_jpeg on every event-candidate frame (they are the
+  // caller's persistent artifacts). This debug flag additionally attaches crops to PERSON /
+  // VEHICLE event-candidate frames — off by default, costs one JPEG encode per candidate.
   bool attach_debug_crops = 8;
   // Wait to be published to instead of connecting out. The worker opens an RTSP endpoint of its
   // own and answers with its address; whoever produces the stream publishes there.
@@ -74,6 +74,12 @@ message WatchRequest {
   // DetectionEvent carries the generation of the watch that produced it, so a late event from a
   // stopped or previous watch of the same camera id can be dropped.
   uint64 watch_generation = 11;
+  // Minimum spacing between event-candidate frames of one (kind, track_id) in this watch. The
+  // first frame of a track is always a candidate; afterwards a frame is one only when at least
+  // this many seconds have passed since the previous candidate. 0 disables throttling (every
+  // frame is a candidate) for callers that do not debounce. VmsAnalytics passes the same window
+  // it uses to guard persisted detections (ANALYTICS_DEBOUNCE_SECONDS).
+  uint32 event_interval_sec = 12;
 }
 
 message WatchResponse {
@@ -104,22 +110,24 @@ message DetectionEvent {
   google.protobuf.Timestamp detected_at = 6;
   optional string recognized_text = 8;
   optional float text_confidence = 9;
-  // JPEG of the detected object's bbox region. Always set for FACE / LICENSE_PLATE; set for
-  // PERSON / VEHICLE only when WatchRequest.attach_debug_crops. The worker keeps no copy —
-  // persisting this is entirely the caller's concern (video_a is stateless).
+  // JPEG of the detected object's bbox region, present only on event-candidate frames: always
+  // for FACE / LICENSE_PLATE, and for PERSON / VEHICLE only when WatchRequest.attach_debug_crops
+  // is set. Empty otherwise. The worker keeps no copy — persisting this is entirely the caller's
+  // concern (video_a is stateless).
   bytes crop_jpeg = 10;
   // L2-normalized appearance embedding of the object, for downstream re-identification. The
   // embedding space is named by `embedding_model` (PERSON -> a body re-id model, FACE -> a face
-  // model); its length is the model's and is not fixed by this contract. Present on
-  // every frame of a live track (so a bounded drop-oldest queue can never leave a track with no
-  // vector), but only actually recomputed on track START and once per ANALYTICS_REID_EMBED_INTERVAL_SEC
-  // thereafter — the carried-along frames repeat the last computed vector. Empty when no embedder
-  // model is loaded. The worker assigns no identity; matching an embedding to an object_id is the
-  // caller's concern.
+  // model); its length is the model's and is not fixed by this contract. Present only on the
+  // frame where it was freshly recomputed (embedding_is_fresh == true), at track START and once
+  // per ANALYTICS_REID_EMBED_INTERVAL_SEC thereafter; empty on all other frames. The caller
+  // keeps the last fresh vector per track, kind and embedding_slot for live probes and for
+  // events persisted on another frame. Empty when no embedder model is loaded. The worker
+  // assigns no identity; matching an embedding to an object_id is the caller's concern.
   repeated float embedding = 11;
-  // True only on the frame the embedding was freshly recomputed (START / interval); false on the
-  // carried-along repeats. Lets the caller record a gallery sighting once per real observation
-  // instead of once per frame, without losing the vector to queue drops.
+  // True only together with a non-empty `embedding` on the frame it was freshly recomputed
+  // (START / interval); false on all other frames. Lets the caller record a gallery sighting
+  // once per real observation instead of once per frame, and keep that vector for events
+  // persisted on later frames.
   bool embedding_is_fresh = 12;
   // When this detection was finished and handed over for delivery, as opposed to detected_at,
   // which is when the frame it describes arrived.
@@ -129,15 +137,25 @@ message DetectionEvent {
   // interval between the two stamps is what the detector costs. Without this field that cost is
   // indistinguishable from slow delivery, and both were being blamed for the other.
   google.protobuf.Timestamp emitted_at = 13;
-  // Which model produced `embedding`, set whenever it is. Two embeddings are comparable only when
-  // this is equal: different models give vectors of different spaces, and sometimes of the same
-  // length (Open Model Zoo's person-reidentification-retail-0277 and -0288 are both 256-d), so the
-  // length alone does not tell them apart. The model's own name where its file records one (e.g.
-  // "person-reidentification-retail-0277"), else its file name and a hash of its contents. Empty
-  // from a worker that predates this field.
+  // Which model produced `embedding`, set whenever the vector is set; empty when `embedding` is
+  // empty. Two embeddings are comparable only when this is equal: different models give vectors
+  // of different spaces, and sometimes of the same length (Open Model Zoo's
+  // person-reidentification-retail-0277 and -0288 are both 256-d), so the length alone does not
+  // tell them apart. The model's own name where its file records one (e.g.
+  // "person-reidentification-retail-0277"), else its file name and a hash of its contents.
   string embedding_model = 14;
   // The watch_generation of the WatchRequest that started the watch this event came from.
   uint64 watch_generation = 15;
+  // True on a frame the worker selected as a candidate for a persisted event: the first frame
+  // of each (kind, track_id) and then at most one per WatchRequest.event_interval_sec. The
+  // worker attaches crops only to candidate frames (see crop_jpeg); non-candidate frames still
+  // carry geometry for the live overlay and archive metadata, and an embedding when it is fresh.
+  bool event_candidate = 16;
+  // Worker's embedding-cache slot for this detection: 0 for PERSON/VEHICLE, and the quantized
+  // bbox slot for FACE/LICENSE_PLATE. Distinct faces on one person or unassociated plates share
+  // track_id, so this keeps their embeddings apart. The caller includes it in its last-fresh
+  // embedding cache key; it does not take part in event debouncing or persistence identity.
+  int64 embedding_slot = 17;
 }
 
 message EmbedImageRequest {

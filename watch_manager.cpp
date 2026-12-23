@@ -75,6 +75,7 @@ bool watch_manager::start_watch(const watch_params& params)
   cfg.classes = params.classes;
   cfg.min_confidence = params.min_confidence;
   cfg.attach_debug_crops = params.attach_debug_crops;
+  cfg.event_interval_sec = params.event_interval_sec;
   cfg.reid_embed_interval_sec = m_reid_embed_interval_sec;
 
   watch_entry entry;

@@ -36,6 +36,9 @@ struct watch_params {
   bool listen_for_push = false;
   /// Identifies this watch's incarnation; echoed on every detection the watch produces.
   uint64_t watch_generation = 0;
+  /// Minimum spacing between event-candidate frames of one (kind, track_id); 0 disables
+  /// throttling (every frame is a candidate) for callers that do not debounce.
+  uint32_t event_interval_sec = 0;
 };
 
 /// What to bind, and what to tell the caller — deliberately two different strings.

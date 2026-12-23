@@ -61,6 +61,14 @@ int64_t bbox_slot(const bbox_t& box)
   return (q(box.x) << 15) | (q(box.y) << 10) | (q(box.width) << 5) | q(box.height);
 }
 
+// Person/vehicle tracks have one slot; faces and plates share a parent track_id (or 0) and need
+// the quantized bbox slot to keep distinct objects apart.
+int64_t embedding_slot_for(detection_kind kind, const bbox_t& box)
+{
+  return (kind == detection_kind::face || kind == detection_kind::license_plate)
+    ? bbox_slot(box) : 0;
+}
+
 // Grow the box by `margin` of its own size on every side, clamped to the frame. Clamping means a
 // vehicle at the edge simply gets less context on that side rather than a box hanging outside the
 // picture.
@@ -118,6 +126,7 @@ pipeline::pipeline(pipeline_config config, const std::string& model_dir)
   , m_face_embed(std::make_unique<appearance_embedder>("face_embedder", model_dir + "/face_embedder"))
   , m_vehicle_embed(std::make_unique<appearance_embedder>("vehicle_embedder", model_dir + "/vehicle_embedder"))
   , m_plate_embed(std::make_unique<appearance_embedder>("plate_embedder", model_dir + "/plate_embedder"))
+  , m_cadence(m_config.event_interval_sec)
   , m_motion_gate_threshold(motion_gate_threshold_from_env())
 {
   if (m_config.motion_gate_threshold)
@@ -226,33 +235,31 @@ void pipeline::process_frame(const decoded_frame& frame, const std::function<voi
     : m_tracker->update(filtered);
 
   std::unordered_set<track_key, track_key_hash> live_embed;
-  auto maybe_embed_cached = [&](detection_kind kind, int64_t track_id, const bbox_t& bbox,
+  // Computes on START and once per reid_embed_interval_sec after the last successful computation.
+  // Only that frame carries the vector; others leave out.embedding empty, and VmsAnalytics reuses
+  // the last fresh vector per track, kind and embedding_slot.
+  auto maybe_embed_cached = [&](detection_kind kind, int64_t track_id, int64_t slot,
                                 appearance_embedder* embedder, final_detection& out)
   {
     if (embedder == nullptr || !embedder->loaded())
       return;
 
-    const int64_t slot = (kind == detection_kind::face || kind == detection_kind::license_plate)
-      ? bbox_slot(bbox) : 0;
     const auto now = std::chrono::steady_clock::now();
     const track_key key{ .kind = kind, .track_id = track_id, .slot = slot };
     live_embed.insert(key);
-    auto& cached = m_track_embed[key];
-    const bool due = cached.value.empty() ||
-      now - cached.computed_at >= std::chrono::seconds(m_config.reid_embed_interval_sec);
-    if (due)
-    {
-      auto fresh = embedder->embed(frame, bbox);
-      if (!fresh.empty())
-      {
-        cached.value = std::move(fresh);
-        cached.computed_at = now;
-        out.embedding_is_fresh = true;
-      }
-    }
-    out.embedding = cached.value;
-    if (!out.embedding.empty())
-      out.embedding_model = embedder->model_id();
+    const auto cached = m_track_embed.find(key);
+    const bool due = cached == m_track_embed.end() ||
+      now - cached->second.computed_at >= std::chrono::seconds(m_config.reid_embed_interval_sec);
+    if (!due)
+      return;
+
+    auto fresh = embedder->embed(frame, out.bbox);
+    if (fresh.empty())
+      return; // a failed compute is retried on the next frame; the old time is not advanced
+    m_track_embed[key] = track_embedding{ .computed_at = now };
+    out.embedding = std::move(fresh);
+    out.embedding_model = embedder->model_id();
+    out.embedding_is_fresh = true;
   };
 
   for (const auto& t : tracked)
@@ -274,16 +281,17 @@ void pipeline::process_frame(const decoded_frame& frame, const std::function<voi
           .embedding_is_fresh = false,
           .embedding_model = {},
         };
-        if (m_config.attach_debug_crops)
+        out.event_candidate =
+          m_cadence.is_candidate(detection_kind::person, t.track_id, frame.captured_at);
+        out.embedding_slot = embedding_slot_for(detection_kind::person, t.bbox);
+        if (m_config.attach_debug_crops && out.event_candidate)
           out.crop_jpeg = encode_crop_jpeg(crop_region(frame, t.bbox));
 
         // Recompute a re-id embedding on the track's first frame (START) and then at most once per
         // reid_embed_interval_sec — enough for the downstream matcher to re-identify the object
         // without paying an embed on every sampled frame.
-        // The inference is rate-limited per live track, while the last computed vector is emitted
-        // on every frame of that track. This keeps short tracks searchable even if one queue item
-        // is dropped.
-        maybe_embed_cached(detection_kind::person, t.track_id, t.bbox, m_person_embed.get(), out);
+        maybe_embed_cached(detection_kind::person, t.track_id, out.embedding_slot,
+          m_person_embed.get(), out);
         emit(out);
       }
 
@@ -304,11 +312,19 @@ void pipeline::process_frame(const decoded_frame& frame, const std::function<voi
             .detected_at = frame.captured_at,
             .recognized_text = std::nullopt,
             .text_confidence = std::nullopt,
-            // Face crops are the caller's persistent artifact — always attached.
-            .crop_jpeg = encode_crop_jpeg(crop_region(person_crop, f.bbox)),
+            .crop_jpeg = {},
             .embedding = {},
+            .embedding_is_fresh = false,
+            .embedding_model = {},
           };
-          maybe_embed_cached(detection_kind::face, t.track_id, out.bbox, m_face_embed.get(), out);
+          out.event_candidate =
+            m_cadence.is_candidate(detection_kind::face, t.track_id, frame.captured_at);
+          out.embedding_slot = embedding_slot_for(detection_kind::face, out.bbox);
+          // Face crops are the caller's persistent artifact — attached on candidate frames.
+          if (out.event_candidate)
+            out.crop_jpeg = encode_crop_jpeg(crop_region(person_crop, f.bbox));
+          maybe_embed_cached(detection_kind::face, t.track_id, out.embedding_slot,
+            m_face_embed.get(), out);
           emit(out);
         }
       }
@@ -327,10 +343,16 @@ void pipeline::process_frame(const decoded_frame& frame, const std::function<voi
           .text_confidence = std::nullopt,
           .crop_jpeg = {},
           .embedding = {},
+          .embedding_is_fresh = false,
+          .embedding_model = {},
         };
-        if (m_config.attach_debug_crops)
+        out.event_candidate =
+          m_cadence.is_candidate(detection_kind::vehicle, t.track_id, frame.captured_at);
+        out.embedding_slot = embedding_slot_for(detection_kind::vehicle, t.bbox);
+        if (m_config.attach_debug_crops && out.event_candidate)
           out.crop_jpeg = encode_crop_jpeg(crop_region(frame, t.bbox));
-        maybe_embed_cached(detection_kind::vehicle, t.track_id, t.bbox, m_vehicle_embed.get(), out);
+        maybe_embed_cached(detection_kind::vehicle, t.track_id, out.embedding_slot,
+          m_vehicle_embed.get(), out);
         emit(out);
       }
 
@@ -373,10 +395,18 @@ void pipeline::process_frame(const decoded_frame& frame, const std::function<voi
         .detected_at = frame.captured_at,
         .recognized_text = std::nullopt,
         .text_confidence = std::nullopt,
-        .crop_jpeg = encode_crop_jpeg(plate_crop),
+        .crop_jpeg = {},
         .embedding = {},
+        .embedding_is_fresh = false,
+        .embedding_model = {},
       };
-      maybe_embed_cached(detection_kind::license_plate, track_id, p.bbox, m_plate_embed.get(), out);
+      out.event_candidate =
+        m_cadence.is_candidate(detection_kind::license_plate, track_id, frame.captured_at);
+      out.embedding_slot = embedding_slot_for(detection_kind::license_plate, p.bbox);
+      if (out.event_candidate)
+        out.crop_jpeg = encode_crop_jpeg(plate_crop);
+      maybe_embed_cached(detection_kind::license_plate, track_id, out.embedding_slot,
+        m_plate_embed.get(), out);
       if (ocr)
       {
         out.recognized_text = ocr->text;

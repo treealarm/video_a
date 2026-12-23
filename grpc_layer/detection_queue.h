@@ -23,7 +23,10 @@ struct queued_detection {
 // single StreamDetections handler. Bounded, drop-oldest on overflow — see project plan §2.3
 // "Устойчивость": detections are derived telemetry, not the source-of-truth recording, so a
 // brief consumer stall losing the oldest queued events is an accepted trade-off for Phase 1
-// (no disk-persisted outbox, unlike media_server's fs_client.cpp).
+// (no disk-persisted outbox, unlike media_server's fs_client.cpp). Since the worker sends crops
+// only on event-candidate frames and embeddings only when fresh, dropping one of those messages
+// loses that chance until the next candidate interval or embedding recomputation; the queue stays
+// best-effort and its size is unchanged.
 class detection_queue {
 public:
   void push(queued_detection item);
