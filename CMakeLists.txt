@@ -62,6 +62,7 @@ set(SOURCES
 
     grpc_layer/analytics_service_impl.cpp
     grpc_layer/analytics_service_impl.h
+    grpc_layer/dapr_auth.h
     grpc_layer/detection_queue.cpp
     grpc_layer/detection_queue.h
     grpc_layer/frame_analysis_service_impl.cpp

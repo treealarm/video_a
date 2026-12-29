@@ -43,8 +43,9 @@ struct watch_params {
 
 /// What to bind, and what to tell the caller — deliberately two different strings.
 ///
-/// Binding takes 0.0.0.0: the worker accepts the publish on whatever interface it arrives by.
-/// Advertising takes ANALYTICS_ADVERTISE_HOST, because a container cannot work out the name it is
+/// Binding takes ANALYTICS_RTSP_BIND (default 0.0.0.0 so the legacy distributed host-network
+/// deployment still accepts a publish on whatever interface it arrives by; a manifest contour
+/// sets the loopback). Advertising takes ANALYTICS_ADVERTISE_HOST, because a container cannot work out the name it is
 /// reachable by from outside, and only the worker can answer that question at all -- which camera
 /// belongs to which worker is decided by the caller, but the address is the worker's own fact.
 std::string analytics_bind_url(const std::string& watch_id);
