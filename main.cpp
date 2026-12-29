@@ -31,6 +31,14 @@ std::string require_env(const char* name)
   return v;
 }
 
+// Optional address a listener binds to. The gRPC server defaults to loopback because its only
+// client is the sidecar beside it; a deployment that really needs another interface names it.
+std::string env_or(const char* name, const char* fallback)
+{
+  const char* v = std::getenv(name);
+  return (v && *v) ? std::string(v) : std::string(fallback);
+}
+
 // std::stoi would throw on a non-numeric value, aborting with no log line at all — the opposite of
 // the critical+exit(1) contract every other startup check here follows. The range check matters
 // just as much: a 0 or negative interval makes the pipeline's "embedding due" test always true,
@@ -451,7 +459,8 @@ int main(int argc, char** argv)
     max_file_jobs = require_env_int("ANALYTICS_MAX_FILE_JOBS", 1, 64);
   frame_analysis_service_impl file_analysis(model_dir, reid_embed_interval_sec, max_file_jobs);
 
-  const std::string server_address = "0.0.0.0:" + grpc_port;
+  const std::string grpc_bind = env_or("ANALYTICS_GRPC_BIND", "127.0.0.1");
+  const std::string server_address = grpc_bind + ":" + grpc_port;
   grpc::ServerBuilder builder;
   builder.AddListeningPort(server_address, grpc::InsecureServerCredentials());
   builder.RegisterService(&service);

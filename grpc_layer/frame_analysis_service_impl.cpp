@@ -1,5 +1,7 @@
 #include "frame_analysis_service_impl.h"
 
+#include "dapr_auth.h"
+
 #include <chrono>
 #include <condition_variable>
 #include <memory>
@@ -91,6 +93,7 @@ grpc::Status frame_analysis_service_impl::AnalyzeFile(
   const fa::AnalyzeFileRequest* request,
   grpc::ServerWriter<fa::AnalyzeFileEvent>* writer)
 {
+  if (auto denied = dapr_auth::check_app_token(context); !denied.ok()) return denied;
   if (request->file_path().empty())
     return { grpc::StatusCode::INVALID_ARGUMENT, "file_path is required" };
 

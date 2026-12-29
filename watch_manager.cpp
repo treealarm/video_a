@@ -54,7 +54,8 @@ std::string own_hostname()
 
 std::string analytics_bind_url(const std::string& watch_id)
 {
-  return std::string("rtsp://0.0.0.0:") + env_or("ANALYTICS_RTSP_PORT", "8555") + "/" + watch_id;
+  return "rtsp://" + std::string(env_or("ANALYTICS_RTSP_BIND", "0.0.0.0")) + ":"
+    + env_or("ANALYTICS_RTSP_PORT", "8555") + "/" + watch_id;
 }
 
 std::string analytics_advertised_url(const std::string& watch_id)

@@ -26,6 +26,13 @@ runs the dependency-free `event_cadence` policy test, which the Docker builder s
 Requires these environment variables (see `.env`):
 
 - `ANALYTICS_GRPC_PORT` — gRPC listen port.
+- `ANALYTICS_GRPC_BIND` — address the gRPC server binds to; default `127.0.0.1` (the sidecar runs
+  beside the worker). A manifest contour sets it explicitly to loopback.
+- `ANALYTICS_RTSP_BIND` — address the push RTSP listener binds to; default `0.0.0.0` for the
+  legacy host-network deployment, a manifest contour sets `127.0.0.1`.
+- `APP_API_TOKEN` — optional. When set, every gRPC callback must carry the same value in the
+  `dapr-api-token` metadata (the Dapr sidecar does so automatically); unset keeps the open dev
+  behaviour.
 - `ANALYTICS_MODEL_PATH` — directory expected to contain `primary_detector`, `face_detector`,
   `plate_detector`, `plate_ocr` and `person_embedder`, each as an OpenVINO IR pair (`.xml/.bin`)
   or an `.onnx` (which wins when both are present). `primary_detector` (person/vehicle, YOLO26s;

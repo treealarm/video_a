@@ -1,5 +1,7 @@
 #include "analytics_service_impl.h"
 
+#include "dapr_auth.h"
+
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
@@ -298,6 +300,7 @@ grpc::Status analytics_service_impl::StartWatch(
   const analytics::WatchRequest* request,
   analytics::WatchResponse* response)
 {
+  if (auto denied = dapr_auth::check_app_token(context); !denied.ok()) return denied;
   watch_params params;
   params.watch_id = request->watch_id();
   params.rtsp_url = request->rtsp_url();
@@ -339,6 +342,7 @@ grpc::Status analytics_service_impl::StopWatch(
   const analytics::StopWatchRequest* request,
   analytics::OperationStatus* response)
 {
+  if (auto denied = dapr_auth::check_app_token(context); !denied.ok()) return denied;
   log()->info("StopWatch [peer={}] watch={}", context->peer(), request->watch_id());
   m_watches->stop_watch(request->watch_id());
   response->set_success(true);
@@ -350,6 +354,7 @@ grpc::Status analytics_service_impl::StreamDetections(
   const analytics::StreamDetectionsRequest* /*request*/,
   grpc::ServerWriter<analytics::DetectionEvent>* writer)
 {
+  if (auto denied = dapr_auth::check_app_token(context); !denied.ok()) return denied;
   log()->info("StreamDetections: client connected [peer={}]", context->peer());
   size_t sent = 0;
 
@@ -402,7 +407,7 @@ grpc::Status analytics_service_impl::EmbedImage(
   const analytics::EmbedImageRequest* request,
   analytics::EmbedImageResponse* response)
 {
-  (void)context;
+  if (auto denied = dapr_auth::check_app_token(context); !denied.ok()) return denied;
   if (request->kind() == analytics::DETECTION_KIND_UNSPECIFIED)
   {
     response->set_success(false);
@@ -496,7 +501,7 @@ grpc::Status analytics_service_impl::EstimateGlobalMotion(
   const analytics::EstimateGlobalMotionRequest* request,
   analytics::EstimateGlobalMotionResponse* response)
 {
-  (void)context;
+  if (auto denied = dapr_auth::check_app_token(context); !denied.ok()) return denied;
   if (request->before_jpeg().empty() || request->after_jpeg().empty())
   {
     response->set_success(false);
